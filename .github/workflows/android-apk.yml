@@ -1,9 +1,12 @@
+
 name: Build BACCESS APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
@@ -11,16 +14,17 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Extract project ZIP
         run: |
-          mkdir project
-          unzip -q BACCESS-Android-Project.zip -d project
-          PROJECT_DIR=$(find project -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          mkdir -p project
+          unzip -q BACCESS-Android-Project-2.zip -d project
+          echo "Project files:"
+          find project -name gradlew -type f
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -30,15 +34,22 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
       - name: Build APK
-        run: gradle -p "$PROJECT_DIR" --no-daemon assembleDebug
+        run: |
+          GRADLEW=$(find project -name gradlew -type f | head -n 1)
+          if [ -z "$GRADLEW" ]; then
+            echo "Gradle wrapper not found"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: BACCESS-demo-apk
-          path: project/**/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: errorpk
+          path: project/**/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
