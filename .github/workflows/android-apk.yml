@@ -1,3 +1,4 @@
+
 name: Build BACCESS APK
 
 on:
@@ -22,8 +23,6 @@ jobs:
         run: |
           mkdir -p project
           unzip -q BACCESS-Android-Project-2.zip -d project
-          echo "Extracted project files:"
-          find project -name settings.gradle.kts -type f
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -31,20 +30,68 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Fix Java and Kotlin targets
+        run: |
+          APP_GRADLE=$(find project -path '*/app/build.gradle.kts' -type f | head -n 1)
+          if [ -z "$APP_GRADLE" ]; then
+            echo "App build.gradle.kts not found"
+            exit 1
+          fi
+          python3 - "$APP_GRADLE" <<'PY'
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          lines = s.splitlines(keepends=True)
+
+          start = next(
+              (i for i, line in enumerate(lines)
+               if line.strip() == "android {"),
+              None
+          )
+          if start is None:
+              raise SystemExit("android block not found")
+
+          depth = 0
+          end = None
+          for i in range(start, len(lines)):
+              depth += lines[i].count("{") - lines[i].count("}")
+              if i > start and depth == 0:
+                  end = i
+                  break
+
+          if end is None:
+              raise SystemExit("Could not locate end of android block")
+
+          if "compileOptions" not in "".join(lines[start:end]):
+              lines[end:end] = [
+                  "    compileOptions {\n",
+                  "        sourceCompatibility = JavaVersion.VERSION_17\n",
+                  "        targetCompatibility = JavaVersion.VERSION_17\n",
+                  "    }\n",
+                  "    kotlinOptions {\n",
+                  '        jvmTarget = "17"\n',
+                  "    }\n",
+              ]
+
+          p.write_text("".join(lines))
+          print("Java and Kotlin targets set to 17")
+          PY
 
       - name: Build APK
         run: |
           SETTINGS=$(find project -name settings.gradle.kts -type f | head -n 1)
           if [ -z "$SETTINGS" ]; then
-            echo "Project settings.gradle.kts not found"
+            echo "Project settings not found"
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$SETTINGS")
-          cd "$PROJECT_DIR"
+          cd "$(dirname "$SETTINGS")"
           gradle --no-daemon assembleDebug
 
       - name: Upload APK
